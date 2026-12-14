@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Listing Lint tests</title>
+</head>
+<body>
+  <h1>Listing Lint tests</h1>
+  <p id="total"></p>
+  <ul id="log"></ul>
+  <script src="checker.js"></script>
+  <script>
+    const { parseTags, checkListing, parseCsv, listingsFromCsv } = ListingLint;
+    const tags = (count) => Array.from({ length: count }, (_, i) => `tag ${i}`);
+    const codes = (title, list) => checkListing({ title, tags: list }).map((issue) => issue.code);
+    let passed = 0;
+    let failed = 0;
+
+    function test(name, actual, expected) {
+      let got;
+      try { got = JSON.stringify(actual()); } catch (error) { got = JSON.stringify(`throws ${error.message}`); }
+      const ok = got === JSON.stringify(expected);
+      ok ? passed++ : failed++;
+      const item = document.createElement('li');
+      item.textContent = ok ? `PASS ${name}` : `FAIL ${name}: got ${got}`;
+      document.getElementById('log').append(item);
+    }
+
+    test('valid listing', () => codes('Ceramic mug', tags(13)), []);
+    test('empty title', () => codes('  ', tags(13)), ['title-empty']);
+    test('140 character title', () => codes('a'.repeat(140), tags(13)), []);
+    test('141 character title', () => codes('a'.repeat(141), tags(13)), ['title-long']);
+    test('emoji in title', () => codes('Mug 🎁', tags(13)), ['title-symbol']);
+    test('punctuation in title', () => codes('Mug, "Çay" (350 ml) - Set™', tags(13)), []);
+    test('one ampersand', () => codes('Mug & bowl', tags(13)), []);
+    test('two ampersands', () => codes('Mug & bowl & cup', tags(13)), ['title-char']);
+    test('too few tags', () => codes('Mug', tags(12)), ['tags-few']);
+    test('too many tags', () => codes('Mug', tags(14)), ['tags-many']);
+    test('20 character tag', () => codes('Mug', [...tags(12), 'a'.repeat(20)]), []);
+    test('21 character tag', () => codes('Mug', [...tags(12), 'a'.repeat(21)]), ['tag-long']);
+    test('Turkish letters in tag', () => codes('Mug', [...tags(12), 'çay bardağı']), []);
+    test('symbol in tag', () => codes('Mug', [...tags(12), 'mug!']), ['tag-char']);
+    test('hyphen inside tag', () => codes('Mug', [...tags(12), 'hand-made']), []);
+    test('hyphen at tag start', () => codes('Mug', [...tags(12), '-mug']), ['tag-start']);
+    test('duplicate tag', () => codes('Mug', [...tags(12), 'TAG  1']), ['tag-duplicate']);
+    test('tag splitting', () => parseTags(' a, b,,\nc '), ['a', 'b', 'c']);
+    test('quoted CSV', () => parseCsv('a,b\r\n"x, ""y""","1\n2"\r\n'), [['a', 'b'], ['x, "y"', '1\n2']]);
+    test('CSV listings', () => listingsFromCsv('\uFEFFTITLE,PRICE,TAGS\nMug,5,"tea_mug,gift"'), [{ title: 'Mug', tags: ['tea mug', 'gift'] }]);
+    test('CSV missing columns', () => listingsFromCsv('NAME\nMug'), 'throws csv-columns');
+    test('CSV unclosed quote', () => listingsFromCsv('TITLE,TAGS\n"Mug,a'), 'throws csv-quote');
+
+    document.getElementById('total').textContent = `${passed} passed, ${failed} failed`;
+  </script>
+</body>
+</html>
